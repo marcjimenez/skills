@@ -38,8 +38,8 @@ you approve the step before, so they must stay model-invokable or the handoff er
 | `marcjimenez:coding-style` | Before writing or editing non-trivial code; enforces ponytail minimalism and root-cause bug fixes |
 | `marcjimenez:writing-for-agents` | When creating SKILL.md, CLAUDE.md, or other agent-facing documentation |
 | `marcjimenez:integration-test` | After unit tests and lint are green, before code review; starts the services, fetches a token, runs the real calls, inspects the database rows, then undoes them and proves the undo |
-| `marcjimenez:code-review` | After completing implementation, before git push or PR creation; two agents audit the local diff for reuse, maintainability and comment discipline, and against the tech stack's own docs |
-| `marcjimenez:resolve-code-review` | After a PR has review comments; fetches every thread, states a take, resolves the self-explanatory ones autonomously, and batches the rest into a single Q&A session |
+| `marcjimenez:code-review` | After completing implementation, before git push or PR creation; three agents audit the local diff for reuse, maintainability and comment discipline, against the tech stack's own docs, and for the correctness bugs Copilot most often catches. A plugin hook refuses the push until it has run |
+| `marcjimenez:resolve-code-review` | Right after a PR opens, as an unattended loop (wait for the bot review, fix, re-request, stop when clean), or by hand on a PR with comments; fetches every thread, states a take, resolves the self-explanatory ones autonomously, and batches the rest into a single Q&A session |
 | `marcjimenez:unslop` | Whenever writing or editing prose or non-trivial code; removes AI-slop tells by density and rewrites to plain natural language, rejecting both slop and clipped over-correction |
 | `marcjimenez:task-tracking` | When starting multi-step work; maintains durable task file with verifiable completion criteria |
 | `marcjimenez:issue` | When creating or filing a GitHub issue; learns the repo's labeling conventions, drafts the body in its idiom, and applies the ready label when the ticket passes the agent-readiness gate |
@@ -62,6 +62,7 @@ flowchart TD
     PL --> RSD[marcjimenez:research depth]
     PL --> RU[marcjimenez:reuse]
     PL --> BP[marcjimenez:best-practices]
+    PL --> PC[plan critics: verify, fix or rebut, until nothing blocking]
     PL -.suggests next step.-> IM
     IM --> RQ
     IM --> TT[marcjimenez:task-tracking]
@@ -72,6 +73,9 @@ flowchart TD
     IM -->|mandatory gate| CR[marcjimenez:code-review]
     CR --> UA[agent 1: reuse, maintainability, comments, doc staleness]
     CR -->|agent 2, mandatory| BP
+    CR --> CC[agent 3: correctness critic]
+    CR -.records patch_id.-> GATE{{push gate hook}}
+    GATE -->|PR opened| RCR
     UA --> CA[(caches: practice briefs + repo utilities)]
     BP --> CA
     IM -->|required, waiver recorded| IT[marcjimenez:integration-test]
@@ -216,15 +220,19 @@ The `coding-style` primitive enforces a lazy senior developer approach where the
 The `reuse` primitive prevents reinvention by enforcing a hierarchy: YAGNI → existing repository code → standard library → framework features → installed dependencies → one-liner → minimum new code.
 
 ### Code Review That Complements the PR Bot
-The `code-review` primitive audits the local diff before any push, and it is narrow on purpose. Copilot already reviews the PR for correctness, security, test gaps, performance and style, so running those locally reaches the same conclusion twice.
+The `code-review` primitive audits the local diff before any push. Copilot still reviews the PR for security, test gaps, performance and style, so those stay with it.
 
-Two agents run instead. The first works the change unit by unit against the reuse ladder, the maintainability of each piece, its comments and docstrings, and any doc the change just made wrong. The second audits the change against the tech stack's own documentation. Both write what they learn to a cache, so later reviews start from a list rather than a search.
+Three agents run. The first works the change unit by unit against the reuse ladder, the maintainability of each piece, its comments and docstrings, and any doc the change just made wrong. The second audits the change against the tech stack's own documentation. The third is a correctness critic primed with the bug classes Copilot's comments most often turned into fix commits (concurrent writers, state lost on restart, paging order, stale caches, unvalidated input), and it checks the draft PR body's claims against the evidence. The first two write what they learn to a cache, so later reviews start from a list rather than a search. Every finding is checked by the orchestrator before it is acted on, and rebutted with evidence when the check refutes it.
+
+A `PreToolUse` hook in the plugin refuses `git push` and `gh pr create` until the review has recorded the branch's patch-id, which survives a rebase or amend. A push that needs no review gets a written `review: waived <reason>` instead. `scripts/test-review-gate.sh` drives the hook through every case, and `validate.sh` runs it.
 
 ### Best-Practices Auditing
 The `best-practices` primitive judges an approach against how well-regarded GitHub projects and official docs actually do the same thing, reporting each divergence with a SHA-pinned citation and a concrete fix. It runs during planning and implementation as advisory guidance, and as a mandatory blocking pass in code review where every finding must be resolved or explicitly waived.
 
 ### Review Comment Resolution
 The `resolve-code-review` skill works through the review comments on an existing pull request. It fetches every thread, states a take on each, and splits them: self-explanatory comments are handled autonomously (fix, reply with the commit, and resolve the thread, or rebut a false-positive and resolve), while any comment that turns on a product or scope assumption is batched into a single Q&A session rather than acted on blindly. Valid comments that need real code changes are queued and chained into planning and implementation. This is distinct from `code-review`, which audits a local diff before the PR exists.
+
+Right after `gh pr create`, a `PostToolUse` hook starts it in loop mode: it waits for the bot's review of the pushed commit, fixes and resolves bot threads inside the PR's scope, re-requests `@copilot`, and stops when nothing actionable is left or at `max_rounds`. Merging and anything that reaches production stay with you.
 
 ### Anti-Slop Writing
 The `unslop` primitive removes the tells that mark prose and code as machine-generated, and it runs on essentially all writing. It flags by density rather than on single words, rewrites to plain natural language, and rejects both AI-slop and the clipped over-correction that reads as caveman prose. It never claims to detect authorship and never gates on a score. `resolve-code-review` runs its rebuttals and Q&A questions through it, so all reviewer- and user-facing prose reads as plain standard English.
