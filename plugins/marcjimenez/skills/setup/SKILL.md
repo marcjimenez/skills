@@ -85,7 +85,7 @@ Rebuttals to human reviewers are always printed before posting regardless.
 ## 3. VCS / PR settings
 
 Ask: `base_branch` (default `main`), `branch_prefixes` (default `feat/fix/refactor/docs`), whether to
-`assign_reviewer` after opening a PR and to whom (`reviewers`, default `["copilot"]`). Write the `vcs`
+`assign_reviewer` after opening a PR and to whom (`reviewers`, default `["@copilot"]`). Write the `vcs`
 section.
 
 ## 4. Technology practice briefs

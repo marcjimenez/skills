@@ -5,8 +5,9 @@ description: >-
   autonomously handles the self-explanatory ones (fix and reply and resolve, or rebut a false-positive and
   resolve), and batches the ones that need a product/context assumption into a single Q&A session with the
   user. Valid comments needing real code changes are queued as atomic tasks and chained into planning and
-  implementation. Every reply and question is run through unslop first: short, plain, and never signed as
-  Claude. Use PROACTIVELY when the user
+  implementation. Right after a PR opens it runs as a loop: waits for the bot review, fixes and resolves,
+  re-requests and stops when nothing is actionable. Every reply and question is run through unslop first:
+  short, plain, and never signed as Claude. Use PROACTIVELY after gh pr create, and when the user
   says "address the review", "resolve the PR comments", "handle the review feedback", "respond to Copilot /
   CodeRabbit", or after a reviewer leaves comments. HARD GATE: never posts, resolves, or pushes without
   passing the rules below.
@@ -18,6 +19,11 @@ Given a pull request, enumerate its review comments, judge each one, act on the 
 user about the ones that need a call only they can make. This runs AFTER a PR exists and reviewers (human
 or bot) have commented. It is distinct from `/marcjimenez:code-review`, which runs the adversarial panel on
 a LOCAL diff before the PR. This one resolves comments that already exist on the PR.
+
+**Loop mode.** Right after a PR opens, run the whole cycle unattended, from waiting for the bot's review
+through fixing, re-requesting and stopping: `reference/PR-LOOP.md`. It is how `/marcjimenez:implement`
+ends and what the plugin's hook asks for after any `gh pr create`. Invoked by hand on a PR that already
+has comments, run the steps below once.
 
 ## 0. Load config and resolve the PR
 
@@ -169,3 +175,6 @@ small queue of mechanical fixes, skip planning and fix directly in the build loo
    before. Resolution is reversible if you get it wrong.
 7. **Don't expand the PR.** Out-of-scope but valid comments get a follow-up issue (`/marcjimenez:issue`)
    and a decline, not scope creep.
+8. **Do the next step; don't offer it.** Fixing a bot thread inside the PR's scope, pushing it past the
+   review gate and re-requesting the bot are taken and reported, not offered. Merging and anything that
+   reaches production stay with the user.

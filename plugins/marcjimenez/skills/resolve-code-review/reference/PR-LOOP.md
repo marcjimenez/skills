@@ -1,0 +1,64 @@
+# Loop mode: from PR opened to nothing left to act on
+
+Loop mode runs unattended after `gh pr create`, either chained by `/marcjimenez:implement` or prompted by
+the plugin's PostToolUse hook. It repeats wait, triage, fix and re-request until no actionable thread is
+left or `code_review.max_rounds` rounds have run (default 3). Then it reports.
+
+## 1. Wait for the review of the commit you pushed
+
+A review of an older commit says nothing about the fix you just pushed, so wait for one whose `commit_id`
+is the SHA on the remote:
+
+```bash
+SHA="$(git rev-parse HEAD)"
+gh api "repos/$OWNER/$REPO/pulls/$PR/reviews" \
+  --jq "[.[] | select(.user.type == \"Bot\" and .commit_id == \"$SHA\")] | length"
+```
+
+Run that as a Monitor until-loop polling every minute or two, and keep the session free while it waits.
+A watch expires (30 minutes at most, 10 under `claude -p`); when its deadline notice arrives, arm one more.
+If the second watch also expires with no review, stop and report that the bot never reviewed this commit.
+
+Then read every surface, because a bot can leave its findings on any of them: the `reviewThreads`
+GraphQL query, `pulls/$PR/comments`, and the review bodies. Mechanics: `GH-MECHANICS.md`.
+
+## 2. Triage, with your own check behind every take
+
+Apply SKILL.md §2 and `VALIDITY-RUBRIC.md` to each unresolved thread. A bot comment is a lead, not a
+verdict: re-read the cited code, run it when that is cheap, and fetch the doc it leans on. Accept what your
+check confirms; rebut with your evidence what it refutes.
+
+A comment that repeats a thread already resolved on this PR (same file, same concern) is not new work.
+Reply with where it was addressed, resolve it, and do not count it toward another round. Bots re-raise
+dismissed comments on every re-review.
+
+## 3. Act on the bot threads without asking
+
+For threads whose author has `user.type == "Bot"`:
+
+- **Accepted, and the fix stays inside this PR's scope:** make it, commit it, run
+  `/marcjimenez:code-review` on the fix so `review.md` records the new `patch_id` and the push gate lets
+  it through, then reply with the commit and resolve. No plan handoff and no pause.
+- **Rebutted:** post the evidence-based reply and resolve.
+- **Accepted, but it needs a product call or widens the PR:** hold it for the report, and offer a
+  follow-up issue through `/marcjimenez:issue`.
+
+Human threads keep every gate in SKILL.md: rebuttals printed first, assumptions to the batched Q&A.
+
+## 4. Push and re-request once per round
+
+```bash
+git push
+gh pr edit "$PR" --add-reviewer @copilot
+```
+
+`@copilot` is the reviewer handle; the bare `copilot` login fails with "Could not resolve user". Skip the
+request when the repository already reviews every new push, which shows as a bot review arriving without
+one. Then go back to step 1 with the new SHA.
+
+## 5. Stop, then report
+
+Stop when a round ends with no actionable thread, or at `max_rounds`. Report in a few lines: rounds run,
+threads fixed (with commits), threads rebutted, anything held for a human and why. Merging, deploying and
+pushing prompts or datasets to production stay with the user; name them as the next step in one line, and
+do not take them.

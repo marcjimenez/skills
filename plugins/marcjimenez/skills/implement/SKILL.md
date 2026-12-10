@@ -174,6 +174,10 @@ passed.
 
 ## Phase 7 — Review, THEN PR (hard gate)
 
+First draft the PR body to `$RUN_DIR/pr-body.md` from `reference/PR-TEMPLATE.md`, filled from the task
+file and the evidence on disk. It is written now rather than at `gh pr create` so the review checks its
+claims against the diff, the same as the code.
+
 GATE — invoke `/marcjimenez:code-review` on `git diff "$BASE"...HEAD`. Do NOT run `git push` and do NOT run
 `gh pr create` until it returns clean and docs are in sync. This is non-negotiable; the review runs on the
 LOCAL diff and the push is the FIRST time anything leaves your machine.
@@ -185,19 +189,22 @@ After the review returns clean:
 
 ```bash
 git push -u origin HEAD
-gh pr create --base "$BASE" --title "{prefix}: {description}" --body "$(cat <<'BODY'
-<use reference/PR-TEMPLATE.md>
-BODY
-)"
+gh pr create --base "$BASE" --title "{prefix}: {description}" --body-file "$RUN_DIR/pr-body.md"
 ```
 
-If `vcs.assign_reviewer` is true, assign each reviewer in `vcs.reviewers` (default `copilot`):
-`gh pr edit --add-reviewer <reviewer>`.
+If `vcs.assign_reviewer` is true, assign each reviewer in `vcs.reviewers` (default `@copilot`):
+`gh pr edit --add-reviewer <reviewer>`. The bare `copilot` login does not resolve; `@copilot` does.
+
+Then run the post-PR loop without being asked: invoke `/marcjimenez:resolve-code-review` in loop mode
+(`reference/PR-LOOP.md` there). It waits for the review, fixes and resolves the bot threads, re-requests
+Copilot and stops when nothing actionable is left. A plugin hook also prompts this after any
+`gh pr create`, so a PR opened outside this skill gets the same loop.
 
 ## Phase 8 — Completion
 
 Read the task file top to bottom. Every line must be `[x]` — if any is `[ ]`, go back and finish it. Report
-to the user: PR URL, the environment the end-to-end run targeted and its result (or the waiver and its
+to the user: PR URL, how the post-PR loop ended (rounds run, threads fixed and rebutted, anything held
+for a human), the environment the end-to-end run targeted and its result (or the waiver and its
 reason), review findings addressed, doc updates, any best-practices divergences waived (with reasons), any
 known limitations.
 
@@ -218,3 +225,8 @@ known limitations.
 12. **Climb the Ladder before writing code** (`/marcjimenez:reuse`); never cut a guardrail (`/marcjimenez:coding-style`).
 13. **Fan out only when it will not fit, and never by layer.** A unit is a vertical slice that can be
     demoed alone. Per-unit green is not the claim; the post-reconvergence gate is.
+14. **Do the next step; don't offer it.** A next step that is in scope and reversible (a commit, a push
+    past the gate, a fix, opening the PR, re-requesting review) is taken and reported, not offered as
+    "want me to...?". Ask only before something outward-facing or hard to undo: merging, deploying,
+    pushing prompts or datasets to production, posting to a human. Approval of the plan already covered
+    everything inside it.

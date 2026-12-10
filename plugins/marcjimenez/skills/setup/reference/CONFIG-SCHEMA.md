@@ -96,7 +96,7 @@ repository-keyed ones by `scripts/migrate-repo-keys.py`, which is a dry run unle
     "base_branch": "main",
     "branch_prefixes": ["feat", "fix", "refactor", "docs"],
     "assign_reviewer": true,
-    "reviewers": ["copilot"]
+    "reviewers": ["@copilot"]
   },
 
   "integration_test": { "default_env": "prod", "environments": { "...": "see /marcjimenez:integration-test reference/RECIPE-SCHEMA.md" } },
@@ -179,7 +179,7 @@ Read by `/marcjimenez:implement`.
 | `base_branch` | string | branch to branch from, diff against, and target the PR at (default `main`) |
 | `branch_prefixes` | string[] | allowed branch-name prefixes |
 | `assign_reviewer` | bool | assign a reviewer after opening the PR |
-| `reviewers` | string[] | reviewers to assign (e.g. `["copilot"]`) |
+| `reviewers` | string[] | reviewers to assign (e.g. `["@copilot"]`) |
 
 ## `integration_test`
 
