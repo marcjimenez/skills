@@ -72,7 +72,7 @@ run it inline yourself if the user explicitly asks — and name that transcript 
 
 ## 2. Code review
 
-Code review runs the same two agents on every diff and scales its own depth to the diff's size, so there is
+Code review runs the same three agents on every diff and scales its own depth to the diff's size, so there is
 nothing required here. Offer its two optional knobs, `max_rounds` and `waivers`, only if asked; both are
 documented in `reference/CONFIG-SCHEMA.md`.
 

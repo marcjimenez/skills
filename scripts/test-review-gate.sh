@@ -50,7 +50,7 @@ run "amended after review" 0 "git push -u origin HEAD"
 
 echo c > c.txt; git add c.txt; git commit -qm "fix delta"
 run "fix delta, not yet reviewed" 2 "git push"
-sed -i '' "s/^patch_id: .*/patch_id: $(bash "$GATE" --patch-id main)/" "$RUN/review.md"
+sed -i.bak "s/^patch_id: .*/patch_id: $(bash "$GATE" --patch-id main)/" "$RUN/review.md" && rm -f "$RUN/review.md.bak"
 run "fix delta reviewed, then push" 0 "git push"
 
 echo d > d.txt; git add d.txt; git commit -qm more

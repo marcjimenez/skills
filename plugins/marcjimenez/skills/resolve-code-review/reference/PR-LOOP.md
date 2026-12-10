@@ -24,9 +24,9 @@ GraphQL query, `pulls/$PR/comments`, and the review bodies. Mechanics: `GH-MECHA
 
 ## 2. Triage, with your own check behind every take
 
-Apply SKILL.md §2 and `VALIDITY-RUBRIC.md` to each unresolved thread. A bot comment is a lead, not a
-verdict: re-read the cited code, run it when that is cheap, and fetch the doc it leans on. Accept what your
-check confirms; rebut with your evidence what it refutes.
+Apply SKILL.md §2 and `VALIDITY-RUBRIC.md` to each unresolved thread, and check each one yourself before
+acting, the way `/marcjimenez:code-review` §4 describes: accept what your check confirms, rebut with your
+evidence what it refutes.
 
 A comment that repeats a thread already resolved on this PR (same file, same concern) is not new work.
 Reply with where it was addressed, resolve it, and do not count it toward another round. Bots re-raise
@@ -40,8 +40,8 @@ For threads whose author has `user.type == "Bot"`:
   `/marcjimenez:code-review` on the fix so `review.md` records the new `patch_id` and the push gate lets
   it through, then reply with the commit and resolve. No plan handoff and no pause.
 - **Rebutted:** post the evidence-based reply and resolve.
-- **Accepted, but it needs a product call or widens the PR:** hold it for the report, and offer a
-  follow-up issue through `/marcjimenez:issue`.
+- **Accepted, but it needs a product call or widens the PR:** hold it for the report with a drafted
+  follow-up issue. Filing it is public, so it waits for the user's word like a human rebuttal does.
 
 Human threads keep every gate in SKILL.md: rebuttals printed first, assumptions to the batched Q&A.
 

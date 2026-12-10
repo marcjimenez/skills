@@ -160,13 +160,13 @@ Inline arguments → Per-repository config → Global config → Built-in defaul
 Run `/marcjimenez:setup` to configure:
 
 - **External Connections:** Enable/disable Context7, WebSearch, WebFetch, and GitHub CLI with API key management
-- **Code Review:** Two agents on every diff, with depth scaled to the size of the change; the only knobs are the fix-loop cap and recorded best-practices waivers
+- **Code Review:** Three agents on every diff, with depth scaled to the size of the change; the only knobs are the fix-loop cap and recorded best-practices waivers
 - **VCS Settings:** Configure base branch, auto-assign reviewers, and branch prefixes
 - **Default Preferences:** Set default code minimalism intensity
 
 **Note:** No MCP server required. Context7 is accessed via its REST API using `CONTEXT7_API_KEY`. All other integrations use Claude's built-in tools or the `gh` CLI.
 
-Code review works out of the box with no configuration: it runs the same two agents on every diff and
+Code review works out of the box with no configuration: it runs the same three agents on every diff and
 scales its own depth to the size of the change.
 
 **Configuration Schema:**
@@ -180,16 +180,20 @@ Validate the plugin structure (manifests, frontmatter, skill references):
 bash scripts/validate.sh
 ```
 
-This checks that manifests parse correctly, all 17 skills have valid frontmatter, all `/marcjimenez:*` references resolve, there are no stale references, and the `REPO_KEY` derivation is byte-identical in every skill that carries it.
+This checks that manifests parse correctly, all 17 skills have valid frontmatter, all `/marcjimenez:*` references resolve, there are no stale references, the `REPO_KEY` derivation is byte-identical in every file that carries it, and the push gate decides each case in `scripts/test-review-gate.sh` correctly.
 
 ### Weekday session audit
 
 `/marcjimenez:session-audit` reads recent sessions and reports where the skills, CLAUDE.md and the hooks are no longer earning their context. It is report-only: it appends to `$CONFIG_HOME/audits/session-audit.md` and never edits a skill, opens a PR or files an issue. Install it as a launchd agent that runs weekdays at 10:07:
 
 ```bash
+claude setup-token                              # prints a one-year token for headless runs
+./scripts/install-session-audit.sh set-token    # stores it in the login keychain
 ./scripts/install-session-audit.sh              # install
 ./scripts/install-session-audit.sh uninstall    # remove
 ```
+
+The job runs `scripts/session-audit-run.sh`, which reads that token, judges the run by its JSON `is_error`, and posts a macOS notification when it fails.
 
 launchd rather than a cloud routine, because the audit reads `~/.claude/projects`, which only exists on the machine that wrote it. The Mac has to be awake and logged in; launchd runs a missed job on wake rather than skipping the day.
 

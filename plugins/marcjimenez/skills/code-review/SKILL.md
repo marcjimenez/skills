@@ -109,8 +109,7 @@ divergence is not re-litigated on the next PR.
 
 ## 3.5. Agent 3 — correctness
 
-In parallel, launch the `correctness-critic` agent on the same diff, with its absolute path and the run's
-`review.md`. It returns findings as text. Wait for it: the `patch_id` in §5 certifies all three agents, so
+In parallel, launch the `correctness-critic` agent on the same diff, by absolute path. It returns findings as text. Wait for it: the `patch_id` in §5 certifies all three agents, so
 writing it before this one reports would let an unread finding through the gate.
 
 When `runs/<slug>/pr-body.md` exists, hand it over too. The critic checks every claim in it (a number, a

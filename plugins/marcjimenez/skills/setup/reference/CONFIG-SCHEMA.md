@@ -110,7 +110,7 @@ repository-keyed ones by `scripts/migrate-repo-keys.py`, which is a dry run unle
 `defaults.ponytail_intensity` (`lite|full|ultra`) is the shared minimalism default, honoured wherever code
 gets written or cut.
 
-`code_review` has two fields, both optional. `/marcjimenez:code-review` runs its two agents on every diff,
+`code_review` has two fields, both optional. `/marcjimenez:code-review` runs its three agents on every diff,
 so there is nothing to select or tune beyond these.
 
 `adaptive`, `reviewers`, `confidence_threshold` and `adversarial_verification` were removed in 3.0.0. An
@@ -118,7 +118,7 @@ existing config may still carry them; they are ignored rather than rejected, so 
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| `max_rounds` | int | fix-and-re-review loop cap (default `3`) |
+| `max_rounds` | int | round cap for the fix-and-re-review loop, the plan critics and the post-PR loop (default `3`) |
 | `waivers` | array | accepted best-practices divergences `{area, divergence, reason}`; a finding matching one is not re-flagged on later reviews |
 
 ## `resolve_code_review`

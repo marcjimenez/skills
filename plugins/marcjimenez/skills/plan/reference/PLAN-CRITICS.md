@@ -39,8 +39,7 @@ line, run the command, fetch the page. Then do one of two things:
 - **Your check confirms it:** fix the plan and log what changed.
 - **Your check refutes it:** keep the plan, and log a rebuttal with your evidence.
 
-Precedent for why this matters: advice to lowercase with sed's `\L` once looked authoritative, and
-following it would have corrupted every cache key on macOS, where BSD sed prints a literal `L`.
+`/marcjimenez:code-review` §4 has the case that made this a rule.
 
 ## Rounds
 

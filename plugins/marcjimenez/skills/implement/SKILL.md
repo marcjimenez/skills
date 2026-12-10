@@ -192,8 +192,8 @@ git push -u origin HEAD
 gh pr create --base "$BASE" --title "{prefix}: {description}" --body-file "$RUN_DIR/pr-body.md"
 ```
 
-If `vcs.assign_reviewer` is true, assign each reviewer in `vcs.reviewers` (default `@copilot`):
-`gh pr edit --add-reviewer <reviewer>`. The bare `copilot` login does not resolve; `@copilot` does.
+If `vcs.assign_reviewer` is true, assign each reviewer in `vcs.reviewers` (default `@copilot`) with
+`gh pr edit --add-reviewer`; the handle is explained in resolve-code-review's `reference/PR-LOOP.md`.
 
 Then run the post-PR loop without being asked: invoke `/marcjimenez:resolve-code-review` in loop mode
 (`reference/PR-LOOP.md` there). It waits for the review, fixes and resolves the bot threads, re-requests
