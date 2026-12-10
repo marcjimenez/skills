@@ -84,7 +84,7 @@ echo "== REPO_KEY derivation is identical everywhere =="
 # It is copy-pasted into every skill that needs it because a skill cannot import. It drifted into two
 # variants once, which is how every Conductor workspace ended up with its own cache. Compare the WHOLE
 # block from its first comment line, and pin the count so a block deleted outright cannot pass.
-key_expected=11
+key_expected=12
 key_block() {
   awk '/^# One cache per REPOSITORY/{p=1} p{print} p&&/not in a git repository/{exit}' "$1"
 }
@@ -106,6 +106,16 @@ fi
 grep -rn 'rev-parse --show-toplevel' plugins >/dev/null \
   && err "--show-toplevel returns the worktree, not the repo; use --git-common-dir" \
   || note "ok no --show-toplevel"
+
+echo "== review gate decides every case =="
+# The gate sits in front of every push on this machine, so a regression in it either blocks all work or
+# silently waves unreviewed pushes through. Neither shows up until it has already cost something.
+if command -v jq >/dev/null 2>&1; then
+  if out="$(bash scripts/test-review-gate.sh 2>&1)"; then note "ok $(printf '%s\n' "$out" | grep -c '  ok ') cases"
+  else err "review gate matrix failed"; printf '%s\n' "$out" | sed 's/^/    /'; fi
+else
+  note "SKIPPED: jq not on PATH"
+fi
 
 echo "== no stale references =="
 if grep -rniE 'marc-workflow|langgraph-agent|joinkudos' plugins/marcjimenez README.md .claude-plugin >/dev/null; then

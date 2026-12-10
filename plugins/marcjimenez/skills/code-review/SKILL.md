@@ -1,21 +1,26 @@
 ---
 name: code-review
 description: >-
-  Reviews a LOCAL diff for the two things a PR bot reads past: whether each piece reinvents something a
-  library, the framework, the stdlib or this repo already provides, and whether it is written and commented
-  to be maintained. Two agents run it: a unit-by-unit reuse and maintainability audit, and a best-practices
-  audit against the tech stack's own documentation, both caching what they learn so later runs are cheaper.
-  Correctness, security, tests and performance are left to the PR reviewer. MUST run after implementation
+  Reviews a LOCAL diff for what a PR bot reads past, whether each piece reinvents something a library, the
+  framework, the stdlib or this repo already provides and whether it is written and commented to be
+  maintained, plus the correctness bugs Copilot most often catches after the push. Three agents: a
+  unit-by-unit reuse and maintainability audit, a best-practices audit against the tech stack's own docs,
+  and a correctness critic. Security, tests and performance are left to the PR reviewer. MUST run after implementation
   and BEFORE git push / gh pr create whenever a code diff exists. Use PROACTIVELY at the pre-PR gate.
   Triggers on: "review this", "before the PR", "ready to push", a finished feature, pre-merge. Does NOT push.
 ---
 
 # Code review — reuse, maintainability, and what the docs say
 
-Two agents, on the LOCAL diff. This does not push and does not open a PR; that is the caller's job once it
-returns clean. This is narrow on purpose: Copilot already reviews the PR for correctness, security,
-test gaps, performance and style. What it does not do is search the repo and the dependency tree for the
-thing you just rewrote, or read a technology's own documentation to see how it expects to be used.
+Three agents, on the LOCAL diff. This does not push and does not open a PR; that is the caller's job once
+it returns clean. Copilot still reviews the PR for security, test gaps, performance and style. What it does
+not do is search the repo and the dependency tree for the thing you just rewrote, or read a technology's
+own documentation to see how it expects to be used. Its correctness comments are the exception worth
+pulling forward: about 70% of what it raised led to a fix commit and a whole extra review round, so the
+classes it catches most are checked here, before anything leaves the machine.
+
+A plugin hook refuses `git push` and `gh pr create` until §5 has recorded this branch's `patch_id`, so
+skipping this skill does not skip the review.
 
 ## 0. Load config
 
@@ -71,8 +76,9 @@ surfaces. One file and a handful of units is a **small** diff: agent 1 makes one
 and returns one verdict. Anything larger is **deep**: enumerate the units as a checklist, batching trivial
 ones (renames, constants, pure config) onto one line and giving each of the rest its own box.
 
-Either way the run keeps one file, `$CONFIG_HOME/repos/$REPO_KEY/runs/<slug>/review.md`, with a `## Checklist`
-section that a small diff leaves out and a `## Verdicts` section that starts empty and is filled in §2.
+Either way the run keeps one file, `$CONFIG_HOME/repos/$REPO_KEY/runs/<slug>/review.md`. It opens with
+`branch: <current branch>` and `base: $BASE` on their own lines, then a `## Checklist` section that a small
+diff leaves out and a `## Verdicts` section that starts empty and is filled in §2.
 Print which mode ran in one line, so a skipped deep pass is visible rather than silent.
 
 ## 2. Agent 1 — reuse, maintainability, comments
@@ -101,7 +107,23 @@ Its findings are **blocking as a class**: each must be resolved (the code change
 or explicitly waived with a stated reason. Waivers persist in `code_review.waivers` so an accepted
 divergence is not re-litigated on the next PR.
 
-## 4. Fix, then re-review
+## 3.5. Agent 3 — correctness
+
+In parallel, launch the `correctness-critic` agent on the same diff, with its absolute path and the run's
+`review.md`. It returns findings as text. Wait for it: the `patch_id` in §5 certifies all three agents, so
+writing it before this one reports would let an unread finding through the gate.
+
+When `runs/<slug>/pr-body.md` exists, hand it over too. The critic checks every claim in it (a number, a
+before-and-after, a "tested against") against the diff and the evidence files, because a PR body that
+compares the wrong two screens is a correctness bug in the one place every reviewer reads first.
+
+## 4. Verify, fix, then re-review
+
+Check every finding yourself before acting on it. Re-read the cited `file:line`, run the command, or fetch
+the doc. An agent's citation is a lead, not proof. Advice to lowercase with sed's `\L` once looked
+authoritative, and following it would have corrupted every key on macOS, where BSD sed prints a literal `L`. Fix what
+your own check confirms. Where it refutes a finding, record the rebuttal and your evidence under
+`## Verdicts`, and the re-run agent sees it rather than raising the same point again.
 
 Fix the findings and re-run only the affected agent, up to `max_rounds`. After that, surface anything left
 as known limitations for the caller's PR description. Best-practices findings are the exception and cannot
@@ -113,6 +135,19 @@ be deferred.
 - [ ] Every best-practices finding is resolved or waived with a reason.
 - [ ] Docs flagged by a finding are updated in this pass, or deferred with a reason.
 - [ ] `utilities.md` and any brief written this run are on disk, so the next run is cheaper.
+- [ ] Last, once all three agents have reported and every fix is committed, `review.md` carries the id the
+      push gate checks:
+
+```bash
+REVIEW="$CONFIG_HOME/repos/$REPO_KEY/runs/<slug>/review.md"
+PID="$("${CLAUDE_PLUGIN_ROOT}"/hooks/review-gate.sh --patch-id "$BASE")"
+sed -i.bak '/^patch_id: /d' "$REVIEW" && rm -f "$REVIEW.bak"
+printf 'patch_id: %s\n' "$PID" >> "$REVIEW"
+```
+
+The id covers the whole branch against `$BASE` even when this round only reviewed a fix delta, because
+that is what the gate compares. A push that genuinely needs no review gets `review: waived <reason>` in
+the same file instead.
 
 Then the caller (`/marcjimenez:implement`) proceeds to push and open the PR.
 

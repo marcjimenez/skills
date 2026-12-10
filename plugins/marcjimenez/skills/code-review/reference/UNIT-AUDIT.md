@@ -32,7 +32,10 @@ the prompt points at. An agent that was given none of those says so rather than 
 >    still counts, as does a near-duplicate the change itself introduces twice. Cite `file:line`.
 > 2. **Does something else already in play ship it?** In ladder order: the language standard library, then
 >    the framework's own API, then an installed dependency (read `package.json` / `pyproject.toml` /
->    `go.mod`). Cite the exported symbol. The rung order and the "stop at the first rung that holds" rule
+>    `go.mod`). That includes the SDK or client of every service the repo already talks to, and the
+>    service itself: a hand-written fake, request wrapper, type or new service standing in for something
+>    an installed SDK or an existing endpoint already provides is the miss this question exists for.
+>    Cite the exported symbol. The rung order and the "stop at the first rung that holds" rule
 >    are `/marcjimenez:reuse` `reference/CLIMB-THE-LADDER.md`; the table of things people rebuild is its
 >    `reference/REINVENTION-CATALOG.md`. Report what you searched at each rung.
 > 3. **Is this reusable, single-use, or unnecessary?** A helper with one caller, a layer with one
