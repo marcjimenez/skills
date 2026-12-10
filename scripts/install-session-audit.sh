@@ -15,9 +15,9 @@ MIN_VERSION="2.1.341"   # the oldest CLI this job has been verified on
 
 if [ "${1:-install}" = "set-token" ]; then
   # -T lets the security CLI read the item from launchd without an access prompt nobody is there to click.
-  echo "Paste the token printed by \`claude setup-token\`:"
-  read -rs token
-  security add-generic-password -U -s "$SERVICE" -a "$USER" -T /usr/bin/security -w "$token"
+  # A bare trailing -w makes security prompt, so the token never appears in argv where ps can see it.
+  echo "Paste the token printed by \`claude setup-token\` when prompted."
+  security add-generic-password -U -s "$SERVICE" -a "$USER" -T /usr/bin/security -w
   echo "stored in the login keychain as $SERVICE"
   exit 0
 fi

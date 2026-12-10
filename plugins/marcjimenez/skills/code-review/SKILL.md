@@ -145,8 +145,9 @@ printf 'patch_id: %s\n' "$PID" >> "$REVIEW"
 ```
 
 The id covers the whole branch against `$BASE` even when this round only reviewed a fix delta, because
-that is what the gate compares. A push that genuinely needs no review gets `review: waived <reason>` in
-the same file instead.
+that is what the gate compares. It hashes committed history only, so on a standalone review of a dirty
+tree, commit first and record second. A push that genuinely needs no review gets the same three lines
+plus `review: waived <reason>`, written without running the agents.
 
 Then the caller (`/marcjimenez:implement`) proceeds to push and open the PR.
 

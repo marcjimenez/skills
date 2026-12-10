@@ -41,8 +41,8 @@ before and after of the same change.
 
 Each finding names a concrete failure: the input or sequence of events, and the wrong result it produces.
 If you cannot state that, it is a hunch, and a hunch costs the reader more than it is worth, so leave it
-out. Prove a finding by running the code when that is cheap. If you edit a file to prove one, restore it
-with `git checkout -- <file>` before you finish.
+out. Prove a finding by running the code when that is cheap, in a copy under `/tmp`, never in the
+checkout you were given: it may hold the caller's uncommitted work, and restoring a file there discards it.
 
 One line each:
 

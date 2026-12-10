@@ -8,7 +8,9 @@ SERVICE="dev.marcjimenez.session-audit"
 
 fail() {
   printf '%s FAILED: %s\n' "$(date '+%F %T')" "$1"
-  osascript -e "display notification \"$1\" with title \"Session audit failed\"" 2>/dev/null
+  # Passed as argv: an error text with a quote in it would break an interpolated AppleScript string.
+  osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Session audit failed"' \
+    -e 'end run' "$1" 2>/dev/null
   exit 1
 }
 
@@ -26,6 +28,7 @@ out="$(mktemp)"; trap 'rm -f "$out"' EXIT
   --permission-mode acceptEdits --output-format json < /dev/null > "$out"
 rc=$?
 
-jq -e 'type == "object" and .is_error == false' "$out" >/dev/null 2>&1 \
-  || fail "$(jq -r '.result // empty' "$out" 2>/dev/null | head -c 200) (exit $rc)"
+if [ "$rc" -ne 0 ] || ! jq -e 'type == "object" and .is_error == false' "$out" >/dev/null 2>&1; then
+  fail "$(jq -r '.result // empty' "$out" 2>/dev/null | head -c 200) (exit $rc)"
+fi
 printf '%s ok: %s\n' "$(date '+%F %T')" "$(jq -r '.result' "$out" | head -c 300)"

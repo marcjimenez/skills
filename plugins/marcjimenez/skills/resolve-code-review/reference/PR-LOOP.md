@@ -6,13 +6,13 @@ left or `code_review.max_rounds` rounds have run (default 3). Then it reports.
 
 ## 1. Wait for the review of the commit you pushed
 
-A review of an older commit says nothing about the fix you just pushed, so wait for one whose `commit_id`
+Paginate: the endpoint returns 30 reviews a page, and on a long PR the new one lands on page two. A review of an older commit says nothing about the fix you just pushed, so wait for one whose `commit_id`
 is the SHA on the remote:
 
 ```bash
 SHA="$(git rev-parse HEAD)"
-gh api "repos/$OWNER/$REPO/pulls/$PR/reviews" \
-  --jq "[.[] | select(.user.type == \"Bot\" and .commit_id == \"$SHA\")] | length"
+gh api --paginate "repos/$OWNER/$REPO/pulls/$PR/reviews?per_page=100" \
+  --jq ".[] | select(.user.type == \"Bot\" and .commit_id == \"$SHA\") | .id" | wc -l
 ```
 
 Run that as a Monitor until-loop polling every minute or two, and keep the session free while it waits.

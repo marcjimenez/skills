@@ -8,56 +8,80 @@ export XDG_CONFIG_HOME="$T/config"
 fail=0
 
 git init -q --bare "$T/origin.git"
-git clone -q "$T/origin.git" "$T/repo" 2>/dev/null
-cd "$T/repo"
+git clone -q "$T/origin.git" "$T/sp ace" 2>/dev/null
+R="$T/sp ace"
+cd "$R"
 git config user.email t@t; git config user.name t
 echo a > a.txt; git add a.txt; git commit -qm init; git push -q origin HEAD:main 2>/dev/null
 git fetch -q origin
 git checkout -qb feat/x
-echo b > SKILL.md; git add SKILL.md; git commit -qm "skill only"
+printf 'if x:\n    b()\n' > SKILL.md; git add SKILL.md; git commit -qm "skill only"
 
 run() { # name expected(0|2) command [cwd]
   local out rc
-  out="$(jq -n --arg c "$3" --arg d "${4:-$T/repo}" '{tool_input:{command:$c},cwd:$d}')"
+  out="$(jq -n --arg c "$3" --arg d "${4:-$R}" '{tool_input:{command:$c},cwd:$d}')"
   set +e; printf '%s' "$out" | bash "$GATE" 2>/dev/null; rc=$?; set -e
   if [ "$rc" = "$2" ]; then echo "  ok   $1 ($rc)"; else echo "  FAIL $1: expected $2, got $rc"; fail=1; fi
 }
+record() { # branch base  -> writes a review of the current HEAD under runs/<branch>
+  local d="$RUNS/${1//\//-}"; mkdir -p "$d"
+  printf 'branch: %s\nbase: %s\npatch_id: %s\n' "$1" "$2" "$(bash "$GATE" --patch-id main)" > "$d/review.md"
+}
 
-# The run dir code-review would use; the key comes from the same block the gate carries.
-KEY="$(cd "$T/repo" && sed -n '/^# One cache per REPOSITORY/,/not in a git repository/p' "$GATE" > "$T/key.sh" \
-  && CONFIG_HOME=x bash -c ". '$T/key.sh'; printf %s \"\$REPO_KEY\"")"
-RUN="$XDG_CONFIG_HOME/marcjimenez/repos/$KEY/runs/x"; mkdir -p "$RUN"
+KEY="$(sed -n '/^# One cache per REPOSITORY/,/not in a git repository/p' "$GATE" > "$T/key.sh" \
+  && bash -c ". '$T/key.sh'; printf %s \"\$REPO_KEY\"")"
+RUNS="$XDG_CONFIG_HOME/marcjimenez/repos/$KEY/runs"; mkdir -p "$RUNS"
 
+run "no origin/HEAD set, no review" 2 "git push -u origin HEAD"
+git remote set-head origin main >/dev/null
 run "SKILL.md-only change, no review" 2 "git push -u origin HEAD"
-run "cd x && git push, no review" 2 "cd $T/repo && git push" "/"
-run "git -C x push, no review" 2 "git -C $T/repo push" "/"
+run "cd \"path with space\" && git push" 2 "cd \"$R\" && git push" "/"
+run "git -C \"path with space\" push" 2 "git -C \"$R\" push" "/"
+run "git -c k=v push" 2 "git -c push.default=current push"
+run "git --no-pager push" 2 "git --no-pager push"
 run "gh pr create, no review" 2 "gh pr create --fill"
+run "tags push chained to gh pr create" 2 "git push origin --tags && gh pr create --fill"
 run "unrelated command" 0 "git status"
-run "tag push" 0 "git push origin --tags"
+run "tags-only push" 0 "git push origin --tags"
 run "delete push" 0 "git push origin :old"
+run "unparseable command" 0 "git push 'unterminated"
 
-printf 'branch: feat/x\nbase: main\npatch_id: %s\n' "$(bash "$GATE" --patch-id main)" > "$RUN/review.md"
+record feat/x main
 run "reviewed" 0 "git push -u origin HEAD"
+run "reviewed, explicit refspec" 0 "git push origin feat/x:feat/x"
+
+git checkout -qb feat/y; echo y > y.txt; git add y.txt; git commit -qm y; git checkout -q feat/x
+run "other unreviewed branch pushed from a reviewed one" 2 "git push origin feat/y"
+git checkout -q --detach feat/y
+run "detached HEAD pushed to a branch, no review" 2 "git push origin HEAD:refs/heads/feat/y"
+git checkout -q feat/x
 
 git -C "$T" clone -q "$T/origin.git" up 2>/dev/null
 (cd "$T/up" && git config user.email t@t && git config user.name t && echo u > u.txt && git add u.txt \
   && git commit -qm upstream && git push -q origin HEAD:main 2>/dev/null)
 git fetch -q origin && git rebase -q origin/main
 run "rebased after review" 0 "git push -u origin HEAD"
-
 git commit -q --amend -m "reworded"
 run "amended after review" 0 "git push -u origin HEAD"
 
-echo c > c.txt; git add c.txt; git commit -qm "fix delta"
-run "fix delta, not yet reviewed" 2 "git push"
-sed -i.bak "s/^patch_id: .*/patch_id: $(bash "$GATE" --patch-id main)/" "$RUN/review.md" && rm -f "$RUN/review.md.bak"
+printf 'if x:\nb()\n' > SKILL.md; git commit -qam "re-indent changes behaviour"
+run "whitespace-only change after review" 2 "git push"
+record feat/x main
 run "fix delta reviewed, then push" 0 "git push"
 
-echo d > d.txt; git add d.txt; git commit -qm more
-printf 'review: waived typo only\n' >> "$RUN/review.md"
-run "waived" 0 "git push"
+sed -i.bak 's/^base: main$/base: master/' "$RUNS/feat-x/review.md" && rm -f "$RUNS/feat-x/review.md.bak"
+run "review names a base that does not exist" 0 "git push"
 
-git -C "$T/repo" remote remove origin
+git checkout -qb empty origin/main
+run "branch with no diff, no review" 0 "git push -u origin empty"
+
+git checkout -qb fix/typo origin/main; echo t > t.txt; git add t.txt; git commit -qm t
+mkdir -p "$RUNS/old"; printf 'branch: fix/typo\nbase: main\nreview: waived months ago\npatch_id: 0000\n' > "$RUNS/old/review.md"
+run "stale waiver on a reused branch name" 2 "git push -u origin fix/typo"
+record fix/typo main; printf 'review: waived typo only\n' >> "$RUNS/fix-typo/review.md"
+run "waiver carrying the current patch_id" 0 "git push -u origin fix/typo"
+
+git remote remove origin
 run "no origin remote" 0 "git push"
 
 [ "$fail" -eq 0 ] && echo "GATE OK" || { echo "GATE FAILED"; exit 1; }

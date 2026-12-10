@@ -1,58 +1,105 @@
 #!/usr/bin/env bash
 # PreToolUse gate: refuse `git push` / `gh pr create` until /marcjimenez:code-review has recorded a
-# review of this branch's current diff. Fails open: any error other than a deliberate block exits
+# review of the pushed branch's current diff. Fails open: any error other than a deliberate block exits
 # non-2, which Claude Code treats as non-blocking, so a broken gate never freezes pushes everywhere.
 #
-#   review-gate.sh                  hook mode, reads the PreToolUse JSON on stdin
-#   review-gate.sh --patch-id BASE  prints the id code-review records, so both sides share one formula
+#   review-gate.sh                        hook mode, reads the PreToolUse JSON on stdin
+#   review-gate.sh --patch-id BASE [REV]  prints the id code-review records, so both sides share one formula
 set -u
 
-# Rebases and amends change the SHA but not the change, so the review is keyed on the patch-id of the
-# whole branch diff. origin/BASE first: a worktree's local BASE is often stale, and a stale merge-base
-# would pull upstream commits into the diff and change the id.
-patch_id() {
-  local base="$1" ref mb
-  ref="origin/$base"; git rev-parse -q --verify "$ref" >/dev/null || ref="$base"
-  mb="$(git merge-base "$ref" HEAD 2>/dev/null)" || return 1
-  git diff "$mb" HEAD | git patch-id --stable | cut -d" " -f1
+# The base a branch is diffed against when no review names one: whatever origin/HEAD points at, else
+# main or master. origin/HEAD is often unset (a remote added by hand, a clone of an empty repo), and an
+# empty answer here would fail the gate open on every push.
+default_base() {
+  local b; b="$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)"
+  [ -n "$b" ] && { printf '%s' "${b#origin/}"; return; }
+  for b in main master; do
+    git rev-parse -q --verify "origin/$b^{commit}" >/dev/null && { printf '%s' "$b"; return; }
+  done
+  printf main
 }
 
-if [ "${1:-}" = "--patch-id" ]; then patch_id "${2:-main}"; exit; fi
+# Rebases and amends change the SHA but not the change, so the review is keyed on the patch-id of the
+# whole branch diff. --verbatim, not --stable: stable ignores whitespace, and a re-indented Python or
+# YAML line changes behaviour. origin/BASE first: a worktree's local BASE is often stale, and a stale merge-base
+# would pull upstream commits into the diff and change the id. A base that resolves nowhere returns 1.
+patch_id() {
+  local base="$1" rev="${2:-HEAD}" ref mb
+  for ref in "origin/$base" "$base" "origin/$(default_base)"; do
+    git rev-parse -q --verify "$ref^{commit}" >/dev/null && break
+    ref=""
+  done
+  [ -n "$ref" ] || return 1
+  mb="$(git merge-base "$ref" "$rev" 2>/dev/null)" || return 1
+  git diff "$mb" "$rev" | git patch-id --verbatim | cut -d" " -f1
+}
 
-command -v jq >/dev/null 2>&1 || exit 0
-input="$(cat)"
-cmd="$(printf '%s' "$input" | jq -r '.tool_input.command // ""')"
-cwd="$(printf '%s' "$input" | jq -r '.cwd // ""')"
+if [ "${1:-}" = "--patch-id" ]; then patch_id "${2:-main}" "${3:-HEAD}"; exit; fi
 
-# The `if` filter is best-effort, so confirm this really is a push or a PR open.
-printf '%s' "$cmd" | grep -qE '(^|[;&|[:space:]])(git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+push|gh[[:space:]]+pr[[:space:]]+create)([[:space:]]|$)' || exit 0
+command -v jq >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || exit 0
 
-# Where the command runs: `cd DIR && ...` and `git -C DIR push` both move it.
-dir="$cwd"
-d="$(printf '%s' "$cmd" | sed -nE 's/^[[:space:]]*cd[[:space:]]+([^;&|[:space:]]+)[[:space:]]*&&.*/\1/p')"
-[ -z "$d" ] && d="$(printf '%s' "$cmd" | sed -nE 's/.*git[[:space:]]+-C[[:space:]]+([^;&|[:space:]]+)[[:space:]]+push.*/\1/p')"
-if [ -n "$d" ]; then
-  d="${d%\"}"; d="${d#\"}"; d="${d%\'}"; d="${d#\'}"; d="${d/#\~/$HOME}"
-  case "$d" in /*) dir="$d" ;; *) dir="$cwd/$d" ;; esac
-fi
-cd -- "$dir" 2>/dev/null || exit 0
+# One line per thing being published: DIR<TAB>SOURCE<TAB>DEST. A real tokenizer, because the commands
+# agents send carry quoted paths, global git options and && chains that a regex misreads into a pass.
+targets="$(python3 -I -c '
+import json, os, shlex, sys
+d = json.load(sys.stdin)
+cmd, here = (d.get("tool_input") or {}).get("command") or "", d.get("cwd") or os.getcwd()
+lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()")
+lex.whitespace_split = True
+try:
+    toks = list(lex)
+except ValueError:
+    sys.exit(0)
+segs, cur = [], []
+for t in toks:
+    if t and set(t) <= set(";&|()"):
+        segs.append(cur); cur = []
+    else:
+        cur.append(t)
+segs.append(cur)
+takes_value = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+push_value = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+for s in segs:
+    while s and "=" in s[0] and s[0].split("=", 1)[0].isidentifier():
+        s = s[1:]
+    if not s:
+        continue
+    prog = os.path.basename(s[0])
+    if prog == "cd" and len(s) > 1:
+        here = os.path.join(here, os.path.expanduser(s[1]))
+    elif prog == "gh" and s[1:3] == ["pr", "create"]:
+        print(f"{here}\tHEAD\t")
+    elif prog == "git":
+        i, where = 1, here
+        while i < len(s) and s[i].startswith("-"):
+            if s[i] == "-C" and i + 1 < len(s):
+                where = os.path.join(where, os.path.expanduser(s[i + 1]))
+            i += 2 if s[i] in takes_value else 1
+        if i >= len(s) or s[i] != "push":
+            continue
+        flags, pos, j = [], [], i + 1
+        while j < len(s):
+            a = s[j]
+            if a.startswith("-"):
+                flags.append(a); j += 2 if a in push_value else 1
+            else:
+                pos.append(a); j += 1
+        if "--delete" in flags or "-d" in flags:
+            continue
+        refspecs = pos[1:]
+        if not refspecs and "--tags" not in flags:
+            print(f"{where}\tHEAD\t")
+        for r in refspecs:
+            src, _, dst = r.lstrip("+").partition(":")
+            if src:
+                print(f"{where}\t{src}\t{dst}")
+' <<<"$(cat)")" || exit 0
+[ -n "$targets" ] || exit 0
+
+first_dir="$(printf '%s\n' "$targets" | head -1 | cut -f1)"
+cd -- "$first_dir" 2>/dev/null || exit 0
 git rev-parse --git-dir >/dev/null 2>&1 || exit 0
 git remote get-url origin >/dev/null 2>&1 || exit 0
-
-# A tag or a delete carries no branch diff to review.
-if printf '%s' "$cmd" | grep -qE 'git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+push'; then
-  for arg in $(printf '%s' "$cmd" | sed -nE 's/.*[[:space:]]push([[:space:]].*)?$/\1/p' | sed -E 's/[;&|].*//'); do
-    case "$arg" in
-      --tags|--delete|-d) exit 0 ;;
-      :*|refs/tags/*) exit 0 ;;
-      -*) ;;
-      *) git rev-parse -q --verify "refs/tags/$arg" >/dev/null && exit 0 ;;
-    esac
-  done
-fi
-
-branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || exit 0
-[ "$branch" = "HEAD" ] && exit 0
 
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}/marcjimenez"
 # One cache per REPOSITORY, keyed by the origin remote so every worktree and workspace share it.
@@ -79,20 +126,45 @@ fi
 unset REMOTE G R   # scratch only; do not leak generic names back to the caller
 [ -n "$REPO_KEY" ] || { echo "not in a git repository" >&2; exit 1; }
 
-for f in "$CONFIG_HOME/repos/$REPO_KEY/runs/"*/review.md; do
-  [ -f "$f" ] || continue
-  grep -qx "branch: $branch" "$f" || continue
-  grep -q '^review: waived ' "$f" && exit 0
-  base="$(sed -n 's/^base: //p' "$f" | head -1)"
-  pid="$(patch_id "${base:-main}")" || continue
-  [ -z "$pid" ] && exit 0   # nothing differs from the base, so there is nothing to review
-  grep -qx "patch_id: $pid" "$f" && exit 0
-done
+RUNS="$CONFIG_HOME/repos/$REPO_KEY/runs"
+
+reviewed() { # SOURCE DEST: succeeds when the review gate has nothing against publishing SOURCE
+  local src="$1" dst="$2" name commit pid base f
+  dst="${dst#refs/heads/}"
+  case "$dst" in refs/*) return 0 ;; esac   # tags, notes and other non-branch refs carry no branch diff
+  if [ "$src" = "HEAD" ]; then
+    name="$(git symbolic-ref -q --short HEAD)"
+  elif git rev-parse -q --verify "refs/heads/${src#refs/heads/}" >/dev/null; then
+    name="${src#refs/heads/}"
+  elif git rev-parse -q --verify "refs/tags/${src#refs/tags/}" >/dev/null; then
+    return 0
+  fi
+  name="${dst:-${name:-}}"
+  commit="$(git rev-parse -q --verify "$src^{commit}")" || return 0
+  pid="$(patch_id "$(default_base)" "$commit")" || return 0   # no resolvable base: fail open
+  [ -n "$pid" ] || return 0                                   # identical to the base: nothing to review
+  [ -n "$name" ] || return 1
+  for f in "$RUNS"/*/review.md; do
+    [ -f "$f" ] && grep -Fqx "branch: $name" "$f" || continue
+    base="$(sed -n 's/^base: //p' "$f" | head -1)"
+    pid="$(patch_id "${base:-$(default_base)}" "$commit")" || continue
+    grep -Fqx "patch_id: $pid" "$f" && return 0
+  done
+  return 1
+}
+
+unreviewed=""
+while IFS=$'\t' read -r dir src dst; do
+  [ "$dir" = "$first_dir" ] || continue
+  [ "$src" = "HEAD" ] && label="$(git symbolic-ref -q --short HEAD || echo 'detached HEAD')" || label="$src"
+  reviewed "$src" "$dst" || unreviewed="$unreviewed ${dst:-$label}"
+done <<<"$targets"
+[ -n "$unreviewed" ] || exit 0
 
 cat >&2 <<MSG
-Blocked: no code review is recorded for branch '$branch' at its current diff.
-Run /marcjimenez:code-review on this branch now, without asking, then retry this command. It writes
-branch, base and patch_id into $CONFIG_HOME/repos/$REPO_KEY/runs/<slug>/review.md.
-For a push that genuinely needs no review, add a line 'review: waived <reason>' to that file.
+Blocked: no code review is recorded for the current diff of:$unreviewed
+Run /marcjimenez:code-review on it now, without asking, then retry this command. It writes branch, base
+and patch_id into $RUNS/<slug>/review.md. For a push that genuinely needs no review, write those three
+lines yourself (patch_id from: review-gate.sh --patch-id <base>) plus 'review: waived <reason>'.
 MSG
 exit 2
