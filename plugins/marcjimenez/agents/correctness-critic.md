@@ -12,9 +12,8 @@ worth reading.
 
 ## Where to look
 
-These are the classes that, across 324 Copilot comments on this user's PRs, most often turned into a fix
-commit. Work through each one against the changed code, reading the surrounding code and not only the
-hunks:
+These are the classes that most often turned a Copilot comment on this user's PRs into a fix commit.
+Work through each one against the changed code, reading the surrounding code and not only the hunks:
 
 - **Concurrent writers.** Two tabs, two requests, or two stores writing the same key, where the last write
   silently drops the other's change.
@@ -26,6 +25,17 @@ hunks:
   coarsely, so one user or input sees another's result.
 - **Unvalidated input at a boundary.** A value from a request, a file, the environment or a model that is
   used as if it had already been checked.
+- **A changed contract with consumers left behind.** When the change alters what a shared value, prop,
+  signature or stubbed call means, grep every consumer and check each one still holds.
+- **Check, await, act.** A guard evaluated before an `await` or a round trip is stale after it; a proxy
+  such as a count or a timestamp is not a revision token.
+- **Lifecycle edges.** An event that can fire before the id or data it needs exists, or after the thing
+  it acts on is gone.
+- **Two computations of one thing that disagree.** The same window, total or key computed in two places
+  with different bounds (inclusive against exclusive), filters or caps.
+- **A non-unique match taken silently.** `.find()`, `[0]` or "first" over rows that can tie.
+- **Live data explaining a past snapshot.** Current config or catalog values used to describe something
+  produced under older ones.
 
 Then look for any other way the change makes the program do the wrong thing. The list is where to start,
 not the limit.
