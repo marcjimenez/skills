@@ -41,14 +41,19 @@ command -v jq >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || exit 0
 # One line per thing being published: DIR<TAB>SOURCE<TAB>DEST. A real tokenizer, because the commands
 # agents send carry quoted paths, global git options and && chains that a regex misreads into a pass.
 targets="$(python3 -I -c '
-import json, os, shlex, sys
+import json, os, re, shlex, sys
 d = json.load(sys.stdin)
 cmd, here = (d.get("tool_input") or {}).get("command") or "", d.get("cwd") or os.getcwd()
-lex = shlex.shlex(cmd, posix=True, punctuation_chars=";&|()")
+# A newline ends a command just as ; does, and posix shlex would otherwise fold it into whitespace.
+lex = shlex.shlex(cmd.replace("\n", ";"), posix=True, punctuation_chars=";&|()")
 lex.whitespace_split = True
 try:
     toks = list(lex)
 except ValueError:
+    # A heredoc body or a stray quote defeats the tokenizer. Agents commit with heredocs constantly, so
+    # an unparseable command that still says push is checked as a push of HEAD rather than waved through.
+    if re.search(r"\bgit\b[^\n;&|]*\bpush\b|\bgh\b[^\n;&|]*\bpr\s+create\b", cmd):
+        print(f"{here}\tHEAD\t")
     sys.exit(0)
 segs, cur = [], []
 for t in toks:
@@ -59,16 +64,21 @@ for t in toks:
 segs.append(cur)
 takes_value = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
 push_value = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+wrappers = {"env", "command", "sudo", "time", "nohup", "exec"}
 for s in segs:
-    while s and "=" in s[0] and s[0].split("=", 1)[0].isidentifier():
+    while s and ("=" in s[0] and s[0].split("=", 1)[0].isidentifier() or os.path.basename(s[0]) in wrappers):
         s = s[1:]
     if not s:
         continue
     prog = os.path.basename(s[0])
     if prog == "cd" and len(s) > 1:
         here = os.path.join(here, os.path.expanduser(s[1]))
-    elif prog == "gh" and s[1:3] == ["pr", "create"]:
-        print(f"{here}\tHEAD\t")
+    elif prog == "gh":
+        k = 1
+        while k < len(s) and s[k].startswith("-"):
+            k += 2 if s[k] in ("-R", "--repo", "--hostname") else 1
+        if s[k:k + 2] == ["pr", "create"]:
+            print(f"{here}\tHEAD\t")
     elif prog == "git":
         i, where = 1, here
         while i < len(s) and s[i].startswith("-"):
@@ -87,10 +97,13 @@ for s in segs:
         if "--delete" in flags or "-d" in flags:
             continue
         refspecs = pos[1:]
-        if not refspecs and "--tags" not in flags:
+        if "--all" in flags or "--mirror" in flags or "--branches" in flags:
+            print(f"{where}\t--all\t")
+        elif not refspecs and "--tags" not in flags:
             print(f"{where}\tHEAD\t")
         for r in refspecs:
             src, _, dst = r.lstrip("+").partition(":")
+            src = "HEAD" if src == "@" else src
             if src:
                 print(f"{where}\t{src}\t{dst}")
 ' <<<"$(cat)")" || exit 0
@@ -154,6 +167,13 @@ reviewed() { # SOURCE DEST: succeeds when the review gate has nothing against pu
 }
 
 unreviewed=""
+# --all publishes every local branch, so each one is checked as if it had been named.
+targets="$(printf '%s\n' "$targets" | while IFS=$'\t' read -r dir src dst; do
+  if [ "$src" = "--all" ]; then
+    git -C "$dir" for-each-ref --format='%(refname:short)' refs/heads | sed "s|^|$dir	|; s|\$|	|"
+  else printf '%s\t%s\t%s\n' "$dir" "$src" "$dst"; fi
+done)"
+
 while IFS=$'\t' read -r dir src dst; do
   [ "$dir" = "$first_dir" ] || continue
   [ "$src" = "HEAD" ] && label="$(git symbolic-ref -q --short HEAD || echo 'detached HEAD')" || label="$src"

@@ -44,14 +44,24 @@ run "tags push chained to gh pr create" 2 "git push origin --tags && gh pr creat
 run "unrelated command" 0 "git status"
 run "tags-only push" 0 "git push origin --tags"
 run "delete push" 0 "git push origin :old"
-run "unparseable command" 0 "git push 'unterminated"
+run "unparseable push is still checked" 2 "git push 'unterminated"
 
 record feat/x main
 run "reviewed" 0 "git push -u origin HEAD"
 run "reviewed, explicit refspec" 0 "git push origin feat/x:feat/x"
 
+run "@ as the source of a reviewed branch" 0 "git push origin @"
+run "reviewed push after a heredoc commit" 0 "$(printf 'git commit --allow-empty -F - <<%sEOF%s\nit%ss done\nEOF\ngit push' "'" "'" "'")"
+
 git checkout -qb feat/y; echo y > y.txt; git add y.txt; git commit -qm y; git checkout -q feat/x
 run "other unreviewed branch pushed from a reviewed one" 2 "git push origin feat/y"
+run "--all with one unreviewed branch" 2 "git push --all origin"
+run "push on its own line after another command" 2 "$(printf 'git add b\ngit push origin feat/y')"
+run "env git push, unreviewed branch" 2 "env git push origin feat/y"
+git checkout -q feat/y
+run "heredoc commit then push, no review" 2 "$(printf 'git commit --allow-empty -F - <<%sEOF%s\nit%ss done\nEOF\ngit push' "'" "'" "'")"
+run "gh -R o/r pr create, no review" 2 "gh -R o/r pr create --fill"
+git checkout -q feat/x
 git checkout -q --detach feat/y
 run "detached HEAD pushed to a branch, no review" 2 "git push origin HEAD:refs/heads/feat/y"
 git checkout -q feat/x
