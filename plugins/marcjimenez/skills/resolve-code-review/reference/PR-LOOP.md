@@ -6,16 +6,22 @@ left or `code_review.max_rounds` rounds have run (default 3). Then it reports.
 
 ## 1. Wait for the review of the commit you pushed
 
+If no review bot has been requested and none has reviewed this PR yet, request each one in
+`vcs.reviewers` first (step 4's command). A PR opened with a plain `gh pr create` has nobody asked, and
+waiting on a review nobody requested only burns both watches.
+
 Paginate: the endpoint returns 30 reviews a page, and on a long PR the new one lands on page two. A review of an older commit says nothing about the fix you just pushed, so wait for one whose `commit_id`
 is the SHA on the remote:
 
 ```bash
 SHA="$(git rev-parse HEAD)"
+BOT="copilot-pull-request-reviewer[bot]"   # the review login behind the @copilot handle
 gh api --paginate "repos/$OWNER/$REPO/pulls/$PR/reviews?per_page=100" \
-  --jq ".[] | select(.user.type == \"Bot\" and .commit_id == \"$SHA\") | .id" | wc -l
+  --jq ".[] | select(.user.login == \"$BOT\" and .commit_id == \"$SHA\") | .id" | wc -l
 ```
 
-Run that as a Monitor until-loop polling every minute or two, and keep the session free while it waits.
+Wait for each requested bot by its login, not for any bot: where Copilot and CodeRabbit both run, a clean
+review from one can land first and end the wait before the other reports. Run that as a Monitor until-loop polling every minute or two, and keep the session free while it waits.
 A watch expires (30 minutes at most, 10 under `claude -p`); when its deadline notice arrives, arm one more.
 If the second watch also expires with no review, stop and report that the bot never reviewed this commit.
 
@@ -28,9 +34,11 @@ Apply SKILL.md §2 and `VALIDITY-RUBRIC.md` to each unresolved thread, and check
 acting, the way `/marcjimenez:code-review` §4 describes: accept what your check confirms, rebut with your
 evidence what it refutes.
 
-A comment that repeats a thread already resolved on this PR (same file, same concern) is not new work.
-Reply with where it was addressed, resolve it, and do not count it toward another round. Bots re-raise
-dismissed comments on every re-review.
+A comment that repeats a thread already resolved on this PR (same file, same concern) is often not new
+work, because bots re-raise dismissed comments on every re-review. Re-check that the earlier fix or
+rebuttal still holds against the current code before treating it as addressed: a fix can be incomplete
+and a later commit can undo it. If it holds, reply with where it was addressed, resolve it, and do not
+count it toward another round. If it does not, it is a new finding.
 
 ## 3. Act on the bot threads without asking
 

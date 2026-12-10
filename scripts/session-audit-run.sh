@@ -4,6 +4,8 @@
 # because launchd records a failed run only in a log nobody reads.
 set -u
 CLAUDE="$1"
+# launchd starts jobs with PATH=/usr/bin:/bin:/usr/sbin:/sbin, which misses a Homebrew jq.
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 SERVICE="dev.marcjimenez.session-audit"
 
 fail() {

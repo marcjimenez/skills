@@ -38,33 +38,41 @@ if [ "${1:-}" = "--patch-id" ]; then patch_id "${2:-main}" "${3:-HEAD}"; exit; f
 
 command -v jq >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || exit 0
 
-# One line per thing being published: DIR<TAB>SOURCE<TAB>DEST. A real tokenizer, because the commands
-# agents send carry quoted paths, global git options and && chains that a regex misreads into a pass.
+# One line per thing being published: DIR<TAB>SOURCE<TAB>DEST, or DIR<TAB>!<TAB>REASON for a publish the
+# gate cannot read with certainty. The gate allows only the forms it understands. Anything else (a push
+# after a commit or checkout in the same call, a heredoc, a pattern refspec) is blocked with a request to
+# push in a separate call, because the hook runs before the command does and would judge a stale HEAD.
 targets="$(python3 -I -c '
 import json, os, re, shlex, sys
 d = json.load(sys.stdin)
 cmd, here = (d.get("tool_input") or {}).get("command") or "", d.get("cwd") or os.getcwd()
-# A newline ends a command just as ; does, and posix shlex would otherwise fold it into whitespace.
-lex = shlex.shlex(cmd.replace("\n", ";"), posix=True, punctuation_chars=";&|()")
-lex.whitespace_split = True
-try:
-    toks = list(lex)
-except ValueError:
-    # A heredoc body or a stray quote defeats the tokenizer. Agents commit with heredocs constantly, so
-    # an unparseable command that still says push is checked as a push of HEAD rather than waved through.
-    if re.search(r"\bgit\b[^\n;&|]*\bpush\b|\bgh\b[^\n;&|]*\bpr\s+create\b", cmd):
-        print(f"{here}\tHEAD\t")
+if not re.search(r"\bgit\b.*\bpush\b|\bgh\b.*\bpr\s+create\b", cmd, re.S):
     sys.exit(0)
-segs, cur = [], []
-for t in toks:
-    if t and set(t) <= set(";&|()"):
-        segs.append(cur); cur = []
-    else:
-        cur.append(t)
-segs.append(cur)
+def unsure(why):
+    print(f"{here}\t!\t{why}"); sys.exit(0)
+if "<<" in cmd:
+    unsure("a heredoc shares the command with the push")
+segs = []
+for line in cmd.split("\n"):
+    lex = shlex.shlex(line, posix=True, punctuation_chars=";&|()")
+    lex.whitespace_split = True
+    try:
+        toks = list(lex)
+    except ValueError:
+        unsure("the command could not be parsed")
+    cur = []
+    for t in toks:
+        if t and set(t) <= set(";&|()"):
+            segs.append(cur); cur = []
+        else:
+            cur.append(t)
+    segs.append(cur)
 takes_value = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
 push_value = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 wrappers = {"env", "command", "sudo", "time", "nohup", "exec"}
+moves_refs = {"commit", "merge", "rebase", "pull", "reset", "checkout", "switch", "cherry-pick",
+              "revert", "am", "stash", "branch", "tag", "update-ref", "worktree"}
+moved = None
 for s in segs:
     while s and ("=" in s[0] and s[0].split("=", 1)[0].isidentifier() or os.path.basename(s[0]) in wrappers):
         s = s[1:]
@@ -78,30 +86,45 @@ for s in segs:
         while k < len(s) and s[k].startswith("-"):
             k += 2 if s[k] in ("-R", "--repo", "--hostname") else 1
         if s[k:k + 2] == ["pr", "create"]:
-            print(f"{here}\tHEAD\t")
+            if moved:
+                unsure(f"git {moved} runs before the PR is opened")
+            rest = s[k + 2:]
+            head = next((rest[n + 1] for n, a in enumerate(rest[:-1]) if a in ("-H", "--head")), "HEAD")
+            print(f"{here}\t{head}\t")
     elif prog == "git":
-        i, where = 1, here
+        i, where, pd = 1, here, ""
         while i < len(s) and s[i].startswith("-"):
             if s[i] == "-C" and i + 1 < len(s):
                 where = os.path.join(where, os.path.expanduser(s[i + 1]))
+            if s[i] == "-c" and i + 1 < len(s) and s[i + 1].startswith("push.default="):
+                pd = s[i + 1].split("=", 1)[1]
             i += 2 if s[i] in takes_value else 1
-        if i >= len(s) or s[i] != "push":
+        if i >= len(s):
             continue
+        if s[i] in moves_refs:
+            moved = moved or s[i]
+            continue
+        if s[i] != "push":
+            continue
+        if moved:
+            unsure(f"git {moved} runs before the push")
         flags, pos, j = [], [], i + 1
         while j < len(s):
             a = s[j]
             if a.startswith("-"):
-                flags.append(a); j += 2 if a in push_value else 1
+                flags.append(a.split("=", 1)[0]); j += 2 if a in push_value else 1
             else:
                 pos.append(a); j += 1
         if "--delete" in flags or "-d" in flags:
             continue
-        refspecs = pos[1:]
+        refspecs = pos if "--repo" in flags else pos[1:]
         if "--all" in flags or "--mirror" in flags or "--branches" in flags:
             print(f"{where}\t--all\t")
         elif not refspecs and "--tags" not in flags:
-            print(f"{where}\tHEAD\t")
+            print(f"{where}\t--implicit\t{pd}")
         for r in refspecs:
+            if "*" in r or r.lstrip("+") == ":":
+                unsure(f"the refspec {r} can publish branches the gate cannot list")
             src, _, dst = r.lstrip("+").partition(":")
             src = "HEAD" if src == "@" else src
             if src:
@@ -141,18 +164,19 @@ unset REMOTE G R   # scratch only; do not leak generic names back to the caller
 
 RUNS="$CONFIG_HOME/repos/$REPO_KEY/runs"
 
-reviewed() { # SOURCE DEST: succeeds when the review gate has nothing against publishing SOURCE
-  local src="$1" dst="$2" name commit pid base f
-  dst="${dst#refs/heads/}"
+reviewed() { # SOURCE DEST: succeeds when the review gate has nothing against publishing SOURCE to DEST
+  local src="$1" dst="${2#refs/heads/}" name="" commit pid base f
   case "$dst" in refs/*) return 0 ;; esac   # tags, notes and other non-branch refs carry no branch diff
   if [ "$src" = "HEAD" ]; then
     name="$(git symbolic-ref -q --short HEAD)"
   elif git rev-parse -q --verify "refs/heads/${src#refs/heads/}" >/dev/null; then
     name="${src#refs/heads/}"
-  elif git rev-parse -q --verify "refs/tags/${src#refs/tags/}" >/dev/null; then
-    return 0
+  elif [ -z "$dst" ] && git rev-parse -q --verify "refs/tags/${src#refs/tags/}" >/dev/null; then
+    return 0                                # a tag pushed as a tag
   fi
-  name="${dst:-${name:-}}"
+  # The review is recorded under the local branch it was run on, so the source names it; the destination
+  # stands in only when there is no local branch (detached HEAD, a tag or SHA pushed to a branch).
+  name="${name:-$dst}"
   commit="$(git rev-parse -q --verify "$src^{commit}")" || return 0
   pid="$(patch_id "$(default_base)" "$commit")" || return 0   # no resolvable base: fail open
   [ -n "$pid" ] || return 0                                   # identical to the base: nothing to review
@@ -166,19 +190,35 @@ reviewed() { # SOURCE DEST: succeeds when the review gate has nothing against pu
   return 1
 }
 
-unreviewed=""
-# --all publishes every local branch, so each one is checked as if it had been named.
-targets="$(printf '%s\n' "$targets" | while IFS=$'\t' read -r dir src dst; do
-  if [ "$src" = "--all" ]; then
-    git -C "$dir" for-each-ref --format='%(refname:short)' refs/heads | sed "s|^|$dir	|; s|\$|	|"
-  else printf '%s\t%s\t%s\n' "$dir" "$src" "$dst"; fi
-done)"
+all_branches() { git for-each-ref --format='%(refname:short)' refs/heads; }
 
+unreviewed="" unsure=""
 while IFS=$'\t' read -r dir src dst; do
   [ "$dir" = "$first_dir" ] || continue
+  case "$src" in
+    "!") unsure="$dst"; continue ;;
+    --all) for b in $(all_branches); do reviewed "$b" "" || unreviewed="$unreviewed $b"; done; continue ;;
+    --implicit)
+      # With no refspec, push.default decides what goes out. matching, or any configured push refspec,
+      # can publish more than HEAD, so those are checked as a push of every branch.
+      pd="${dst:-$(git config --get push.default || echo simple)}"
+      if [ "$pd" = "matching" ] || git config --get-regexp '^remote\..*\.push$' >/dev/null; then
+        for b in $(all_branches); do reviewed "$b" "" || unreviewed="$unreviewed $b"; done
+        continue
+      fi
+      src="HEAD" dst="" ;;
+  esac
   [ "$src" = "HEAD" ] && label="$(git symbolic-ref -q --short HEAD || echo 'detached HEAD')" || label="$src"
-  reviewed "$src" "$dst" || unreviewed="$unreviewed ${dst:-$label}"
+  reviewed "$src" "$dst" || unreviewed="$unreviewed ${label}"
 done <<<"$targets"
+
+if [ -n "$unsure" ]; then
+  cat >&2 <<MSG
+Blocked: $unsure, so this gate cannot tell what would be published. Run the other steps in their own
+Bash call first, then push with a plain command on its own, such as: git push -u origin HEAD
+MSG
+  exit 2
+fi
 [ -n "$unreviewed" ] || exit 0
 
 cat >&2 <<MSG

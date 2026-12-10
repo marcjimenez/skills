@@ -7,7 +7,7 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export XDG_CONFIG_HOME="$T/config"
 fail=0
 
-git init -q --bare "$T/origin.git"
+git init -q --bare --initial-branch=main "$T/origin.git"
 git clone -q "$T/origin.git" "$T/sp ace" 2>/dev/null
 R="$T/sp ace"
 cd "$R"
@@ -51,13 +51,25 @@ run "reviewed" 0 "git push -u origin HEAD"
 run "reviewed, explicit refspec" 0 "git push origin feat/x:feat/x"
 
 run "@ as the source of a reviewed branch" 0 "git push origin @"
-run "reviewed push after a heredoc commit" 0 "$(printf 'git commit --allow-empty -F - <<%sEOF%s\nit%ss done\nEOF\ngit push' "'" "'" "'")"
+run "reviewed branch pushed under another name" 0 "git push origin feat/x:release"
+run "commit then push in one call, HEAD reviewed" 2 "git commit -am wip && git push origin HEAD"
+run "checkout then push in one call" 2 "git checkout feat/x && git push"
+run "push sharing a command with a heredoc" 2 "$(printf 'git commit --allow-empty -F - <<%sEOF%s\nit%ss done\nEOF\ngit push' "'" "'" "'")"
 
 git checkout -qb feat/y; echo y > y.txt; git add y.txt; git commit -qm y; git checkout -q feat/x
 run "other unreviewed branch pushed from a reviewed one" 2 "git push origin feat/y"
 run "--all with one unreviewed branch" 2 "git push --all origin"
 run "push on its own line after another command" 2 "$(printf 'git add b\ngit push origin feat/y')"
 run "env git push, unreviewed branch" 2 "env git push origin feat/y"
+run "comment line, then push" 2 "$(printf '# publish branch\ngit push origin feat/y')"
+run "trailing comment, then push" 2 "$(printf 'git status # inspect\ngit push origin feat/y')"
+run "--repo puts the refspec first" 2 "git push --repo origin feat/y"
+run "--repo= puts the refspec first" 2 "git push --repo=origin feat/y"
+run "push.default=matching, another branch unreviewed" 2 "git -c push.default=matching push origin"
+run "pattern refspec" 2 "git push origin 'refs/heads/*:refs/heads/*'"
+run "matching refspec" 2 "git push origin :"
+git tag v1 feat/y
+run "tag pushed to a branch" 2 "git push origin v1:refs/heads/release"
 git checkout -q feat/y
 run "heredoc commit then push, no review" 2 "$(printf 'git commit --allow-empty -F - <<%sEOF%s\nit%ss done\nEOF\ngit push' "'" "'" "'")"
 run "gh -R o/r pr create, no review" 2 "gh -R o/r pr create --fill"
@@ -66,7 +78,7 @@ git checkout -q --detach feat/y
 run "detached HEAD pushed to a branch, no review" 2 "git push origin HEAD:refs/heads/feat/y"
 git checkout -q feat/x
 
-git -C "$T" clone -q "$T/origin.git" up 2>/dev/null
+git -C "$T" clone -q -b main "$T/origin.git" up 2>/dev/null
 (cd "$T/up" && git config user.email t@t && git config user.name t && echo u > u.txt && git add u.txt \
   && git commit -qm upstream && git push -q origin HEAD:main 2>/dev/null)
 git fetch -q origin && git rebase -q origin/main
