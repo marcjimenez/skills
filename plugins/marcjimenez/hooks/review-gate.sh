@@ -91,8 +91,8 @@ done
 
 cat >&2 <<MSG
 Blocked: no code review is recorded for branch '$branch' at its current diff.
-Run /marcjimenez:code-review first; it writes branch, base and patch_id into
-$CONFIG_HOME/repos/$REPO_KEY/runs/<slug>/review.md, and this push then goes through.
+Run /marcjimenez:code-review on this branch now, without asking, then retry this command. It writes
+branch, base and patch_id into $CONFIG_HOME/repos/$REPO_KEY/runs/<slug>/review.md.
 For a push that genuinely needs no review, add a line 'review: waived <reason>' to that file.
 MSG
 exit 2
