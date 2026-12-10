@@ -50,7 +50,12 @@ if not re.search(r"\bgit\b.*\bpush\b|\bgh\b.*\bpr\s+create\b", cmd, re.S):
     sys.exit(0)
 def unsure(why):
     print(f"{here}\t!\t{why}"); sys.exit(0)
+found = 0
 if "<<" in cmd:
+    # Claude Code opens PRs with --body "$(cat <<EOF ...)" by default, so a heredoc next to gh pr create
+    # alone is read as opening a PR from HEAD. Next to a git push it hides what the push would publish.
+    if not re.search(r"\bgit\b[^\n]*\bpush\b", cmd):
+        print(f"{here}\tHEAD\t"); sys.exit(0)
     unsure("a heredoc shares the command with the push")
 segs = []
 for line in cmd.split("\n"):
@@ -90,7 +95,7 @@ for s in segs:
                 unsure(f"git {moved} runs before the PR is opened")
             rest = s[k + 2:]
             head = next((rest[n + 1] for n, a in enumerate(rest[:-1]) if a in ("-H", "--head")), "HEAD")
-            print(f"{here}\t{head}\t")
+            print(f"{here}\t{head}\t"); found += 1
     elif prog == "git":
         i, where, pd = 1, here, ""
         while i < len(s) and s[i].startswith("-"):
@@ -102,7 +107,11 @@ for s in segs:
         if i >= len(s):
             continue
         if s[i] in moves_refs:
-            moved = moved or s[i]
+            # git branch and git tag only list unless given a name or a mutating flag.
+            listing = s[i] in ("branch", "tag") and all(
+                a.startswith("-") and a not in ("-d", "-D", "-m", "-M", "-f", "-c", "-C", "--delete", "--force")
+                for a in s[i + 1:])
+            moved = moved or (None if listing else s[i])
             continue
         if s[i] != "push":
             continue
@@ -118,6 +127,7 @@ for s in segs:
         if "--delete" in flags or "-d" in flags:
             continue
         refspecs = pos if "--repo" in flags else pos[1:]
+        found += 1
         if "--all" in flags or "--mirror" in flags or "--branches" in flags:
             print(f"{where}\t--all\t")
         elif not refspecs and "--tags" not in flags:
@@ -129,6 +139,18 @@ for s in segs:
             src = "HEAD" if src == "@" else src
             if src:
                 print(f"{where}\t{src}\t{dst}")
+# The text says push but no command word did: if/then, { }, bash -c, eval, timeout and backticks all hide
+# the real command from a first-word reader, so a publish the loop never saw is not a pass.
+pub = re.compile(r"\bgit\b.*\bpush\b|\bgh\b.*\bpr\s+create\b", re.S)
+def hidden(seg):
+    words = [w for w in seg if not w.startswith("-")]
+    as_words = ("git" in words and "push" in words[words.index("git"):]) or \
+               ("gh" in words and "create" in words[words.index("gh"):])
+    as_script = seg and os.path.basename(seg[0]) in ("bash", "sh", "zsh", "eval") and pub.search(" ".join(seg[1:]))
+    return as_words or as_script
+subshells = [m.group(1) or m.group(2) for m in re.finditer(r"\$\(([^)]*)\)|`([^`]*)`", cmd)]
+if not found and (any(hidden(x) for x in segs) or any(pub.search(x) for x in subshells)):
+    unsure("the push sits inside a construct the gate does not read")
 ' <<<"$(cat)")" || exit 0
 [ -n "$targets" ] || exit 0
 

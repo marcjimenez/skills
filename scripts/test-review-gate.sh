@@ -54,6 +54,13 @@ run "@ as the source of a reviewed branch" 0 "git push origin @"
 run "reviewed branch pushed under another name" 0 "git push origin feat/x:release"
 run "commit then push in one call, HEAD reviewed" 2 "git commit -am wip && git push origin HEAD"
 run "checkout then push in one call" 2 "git checkout feat/x && git push"
+run "read-only git branch before push" 0 "git branch --show-current && git push"
+run "PR body from a heredoc, branch reviewed" 0 "$(printf 'gh pr create --title t --body "$(cat <<%sEOF%s\nbody\nEOF\n)"' "'" "'")"
+run "push inside if/then" 2 "if true; then git push origin HEAD; fi"
+run "push inside bash -c" 2 "bash -c 'git push origin HEAD'"
+run "push behind timeout" 2 "timeout 60 git push origin HEAD"
+run "push in backticks" 2 "echo \`git push origin HEAD\`"
+run "grep for the words git push" 0 "grep -rn 'git push' docs/ && echo \"\$(date)\""
 run "push sharing a command with a heredoc" 2 "$(printf 'git commit --allow-empty -F - <<%sEOF%s\nit%ss done\nEOF\ngit push' "'" "'" "'")"
 
 git checkout -qb feat/y; echo y > y.txt; git add y.txt; git commit -qm y; git checkout -q feat/x
