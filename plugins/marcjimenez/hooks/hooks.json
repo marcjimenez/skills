@@ -1,5 +1,5 @@
 {
-  "description": "Refuse a push or PR open that skipped /marcjimenez:code-review, and arm the post-PR review loop once a PR exists",
+  "description": "Ask for a code review when a turn ends with unreviewed changes, refuse a push or PR open that skipped /marcjimenez:code-review, and arm the post-PR review loop once a PR exists",
   "hooks": {
     "PreToolUse": [
       {
@@ -38,6 +38,20 @@
               "${CLAUDE_PLUGIN_ROOT}/hooks/pr-loop.sh"
             ],
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/review-reminder.sh"
+            ],
+            "timeout": 20
           }
         ]
       }

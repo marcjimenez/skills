@@ -5,6 +5,7 @@
 #
 #   review-gate.sh                        hook mode, reads the PreToolUse JSON on stdin
 #   review-gate.sh --patch-id BASE [REV]  prints the id code-review records, so both sides share one formula
+#   review-gate.sh --is-reviewed          exit 0 when HEAD in the current directory has nothing unreviewed
 set -u
 
 # The base a branch is diffed against when no review names one: whatever origin/HEAD points at, else
@@ -37,6 +38,12 @@ patch_id() {
 if [ "${1:-}" = "--patch-id" ]; then patch_id "${2:-main}" "${3:-HEAD}"; exit; fi
 
 command -v jq >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || exit 0
+
+check_only=""
+if [ "${1:-}" = "--is-reviewed" ]; then
+  check_only=1
+  targets="$PWD	HEAD	"
+else
 
 # One line per thing being published: DIR<TAB>SOURCE<TAB>DEST, or DIR<TAB>!<TAB>REASON for a publish the
 # gate cannot read with certainty. The gate allows only the forms it understands. Anything else (a push
@@ -152,6 +159,7 @@ subshells = [m.group(1) or m.group(2) for m in re.finditer(r"\$\(([^)]*)\)|`([^`
 if not found and (any(hidden(x) for x in segs) or any(pub.search(x) for x in subshells)):
     unsure("the push sits inside a construct the gate does not read")
 ' <<<"$(cat)")" || exit 0
+fi
 [ -n "$targets" ] || exit 0
 
 first_dir="$(printf '%s\n' "$targets" | head -1 | cut -f1)"
@@ -233,6 +241,8 @@ while IFS=$'\t' read -r dir src dst; do
   [ "$src" = "HEAD" ] && label="$(git symbolic-ref -q --short HEAD || echo 'detached HEAD')" || label="$src"
   reviewed "$src" "$dst" || unreviewed="$unreviewed ${label}"
 done <<<"$targets"
+
+if [ -n "$check_only" ]; then [ -z "$unreviewed" ]; exit; fi
 
 if [ -n "$unsure" ]; then
   cat >&2 <<MSG

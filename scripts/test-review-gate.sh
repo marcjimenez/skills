@@ -110,6 +110,25 @@ run "stale waiver on a reused branch name" 2 "git push -u origin fix/typo"
 record fix/typo main; printf 'review: waived typo only\n' >> "$RUNS/fix-typo/review.md"
 run "waiver carrying the current patch_id" 0 "git push -u origin fix/typo"
 
+# The Stop hook: asks once per state of unreviewed changes, never when nothing is unreviewed.
+REMIND="$(dirname "$GATE")/review-reminder.sh"
+export TMPDIR="$T/tmp"; mkdir -p "$TMPDIR"
+stop() { # name expect(ask|quiet) [stop_hook_active]
+  local out got
+  out="$(jq -n --arg d "$R" --argjson a "${3:-false}" '{session_id:"s1",cwd:$d,stop_hook_active:$a}' | bash "$REMIND")"
+  printf '%s' "$out" | grep -q '"decision": "block"' && got=ask || got=quiet
+  if [ "$got" = "$2" ]; then echo "  ok   stop: $1 ($got)"; else echo "  FAIL stop: $1: expected $2, got $got"; fail=1; fi
+}
+stop "reviewed branch, clean tree" quiet
+echo edit >> t.txt
+stop "uncommitted edit after review" ask
+stop "same state again" quiet
+echo more >> t.txt
+stop "the edit changed again" ask
+git checkout -q -- t.txt; git checkout -qb feat/z; echo z > z.txt; git add z.txt; git commit -qm z
+stop "already continuing from a stop hook" quiet true
+stop "committed, unreviewed" ask
+
 git remote remove origin
 run "no origin remote" 0 "git push"
 

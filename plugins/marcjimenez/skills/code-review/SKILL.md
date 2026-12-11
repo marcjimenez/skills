@@ -20,7 +20,8 @@ pulling forward: about 70% of what it raised led to a fix commit and a whole ext
 classes it catches most are checked here, before anything leaves the machine.
 
 A plugin hook refuses `git push` and `gh pr create` until §5 has recorded this branch's `patch_id`, so
-skipping this skill does not skip the review.
+skipping this skill does not skip the review. Earlier than that, a Stop hook has the agent ask the user
+once whether to run this skill when a turn ends with changes no review covers.
 
 ## 0. Load config
 
