@@ -120,14 +120,17 @@ stop() { # name expect(ask|quiet) [stop_hook_active]
   if [ "$got" = "$2" ]; then echo "  ok   stop: $1 ($got)"; else echo "  FAIL stop: $1: expected $2, got $got"; fail=1; fi
 }
 stop "reviewed branch, clean tree" quiet
+echo notes > notes.txt
+stop "untracked file only" quiet
+rm -f notes.txt
 echo edit >> t.txt
 stop "uncommitted edit after review" ask
-stop "same state again" quiet
+stop "same commit again" quiet
 echo more >> t.txt
-stop "the edit changed again" ask
+stop "another edit, same commit" quiet
 git checkout -q -- t.txt; git checkout -qb feat/z; echo z > z.txt; git add z.txt; git commit -qm z
 stop "already continuing from a stop hook" quiet true
-stop "committed, unreviewed" ask
+stop "new unreviewed commit" ask
 
 git remote remove origin
 run "no origin remote" 0 "git push"
