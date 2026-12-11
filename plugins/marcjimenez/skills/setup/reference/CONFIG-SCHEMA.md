@@ -96,7 +96,7 @@ repository-keyed ones by `scripts/migrate-repo-keys.py`, which is a dry run unle
     "base_branch": "main",
     "branch_prefixes": ["feat", "fix", "refactor", "docs"],
     "assign_reviewer": true,
-    "reviewers": ["copilot"]
+    "reviewers": ["@copilot"]
   },
 
   "integration_test": { "default_env": "prod", "environments": { "...": "see /marcjimenez:integration-test reference/RECIPE-SCHEMA.md" } },
@@ -110,7 +110,7 @@ repository-keyed ones by `scripts/migrate-repo-keys.py`, which is a dry run unle
 `defaults.ponytail_intensity` (`lite|full|ultra`) is the shared minimalism default, honoured wherever code
 gets written or cut.
 
-`code_review` has two fields, both optional. `/marcjimenez:code-review` runs its two agents on every diff,
+`code_review` has two fields, both optional. `/marcjimenez:code-review` runs its three agents on every diff,
 so there is nothing to select or tune beyond these.
 
 `adaptive`, `reviewers`, `confidence_threshold` and `adversarial_verification` were removed in 3.0.0. An
@@ -118,7 +118,7 @@ existing config may still carry them; they are ignored rather than rejected, so 
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| `max_rounds` | int | fix-and-re-review loop cap (default `3`) |
+| `max_rounds` | int | round cap for the fix-and-re-review loop, the plan critics and the post-PR loop (default `3`) |
 | `waivers` | array | accepted best-practices divergences `{area, divergence, reason}`; a finding matching one is not re-flagged on later reviews |
 
 ## `resolve_code_review`
@@ -179,7 +179,7 @@ Read by `/marcjimenez:implement`.
 | `base_branch` | string | branch to branch from, diff against, and target the PR at (default `main`) |
 | `branch_prefixes` | string[] | allowed branch-name prefixes |
 | `assign_reviewer` | bool | assign a reviewer after opening the PR |
-| `reviewers` | string[] | reviewers to assign (e.g. `["copilot"]`) |
+| `reviewers` | string[] | reviewers to assign (e.g. `["@copilot"]`) |
 
 ## `integration_test`
 

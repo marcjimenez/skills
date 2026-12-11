@@ -71,6 +71,12 @@ unset REMOTE G R   # scratch only; do not leak generic names back to the caller
 [ -n "$REPO_KEY" ] || { echo "not in a git repository" >&2; exit 1; }
 ```
 
+7. **Run the plan critics** until no blocker or should-fix finding is open. The full loop, the critic
+   briefs and the stopping rule are in `reference/PLAN-CRITICS.md`. In short: a codebase critic always,
+   an online critic for any technology step 4 did not cover, the same critics continued each round with
+   the findings and your rebuttals, and every finding checked by you before you act on it. The plan is
+   presented only once the loop has closed.
+
 Then render it for reading, beside the markdown:
 
 ```bash
@@ -86,7 +92,9 @@ The plan artifact lives under `$CONFIG_HOME` — never inside the target repo.
 
 ## End
 
-Present the plan summary (1-2 sentences of what will be built and what will be reused), then ask for approval:
+If the critics hit the round cap with anything still open, open the message with those items as blockers
+and say the plan is not ready. Otherwise present the plan summary (1-2 sentences of what will be built and
+what will be reused, plus one line on what the critics caught), then ask for approval:
 
 > Plan ready at `$CONFIG_HOME/repos/$REPO_KEY/runs/<slug>/plan.md`
 >

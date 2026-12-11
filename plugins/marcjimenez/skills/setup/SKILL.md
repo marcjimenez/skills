@@ -72,7 +72,7 @@ run it inline yourself if the user explicitly asks — and name that transcript 
 
 ## 2. Code review
 
-Code review runs the same two agents on every diff and scales its own depth to the diff's size, so there is
+Code review runs the same three agents on every diff and scales its own depth to the diff's size, so there is
 nothing required here. Offer its two optional knobs, `max_rounds` and `waivers`, only if asked; both are
 documented in `reference/CONFIG-SCHEMA.md`.
 
@@ -85,7 +85,7 @@ Rebuttals to human reviewers are always printed before posting regardless.
 ## 3. VCS / PR settings
 
 Ask: `base_branch` (default `main`), `branch_prefixes` (default `feat/fix/refactor/docs`), whether to
-`assign_reviewer` after opening a PR and to whom (`reviewers`, default `["copilot"]`). Write the `vcs`
+`assign_reviewer` after opening a PR and to whom (`reviewers`, default `["@copilot"]`). Write the `vcs`
 section.
 
 ## 4. Technology practice briefs

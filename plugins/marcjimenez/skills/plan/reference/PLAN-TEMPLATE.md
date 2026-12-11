@@ -61,6 +61,10 @@ no phase that can check them, and it may not stop with an unchecked box:
 - [ ] End-to-end run — verify: /marcjimenez:integration-test green on every scenario above
 - [ ] Cleanup — verify: re-query shows every mutated row gone
 
+## Critique log
+One line per plan-critic finding: `<id> <severity> — <finding> → fixed: <what changed> | rebutted: <evidence>`.
+Close each round with `round <n>: <findings> findings, <open> open, ~<tokens> tokens`.
+
 ## Sources
 Citations copied from the research brief (URLs pinned to commit SHAs).
 ````

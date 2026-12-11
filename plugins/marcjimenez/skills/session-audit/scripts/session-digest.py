@@ -30,7 +30,18 @@ CORRECTION = re.compile(
     r"|\bwhy did you\b"
     r"|\btake a step back\b"
     r"|\b(?:don'?t|do not|never) (?:use|do|add|create|write|make|change|remove|delete|touch|"
-    r"commit|push|run|put|include|start|open|edit|rename)\b", re.I)
+    r"commit|push|run|put|include|start|open|edit|rename)\b"
+    # Most pushback arrives as a question, not an order: "do we need this?", "did this get tested?".
+    r"|\b(?:do|would) we (?:even |really )?need\b"
+    r"|\bis there (?:not )?(?:an? )?(?:existing|better|other|sdk|util)"
+    r"|\b(?:did|have) (?:you|we|this) (?:\w+ )?(?:get )?test"
+    r"|\bfeels? (?:a bit |kind of |a little )?(?:off|hacky|wrong|odd|weird)\b"
+    r"|\b(?:can'?t|couldn'?t) (?:you|we) (?:just )?(?:use|reuse)\b|\bdon'?t we already\b|\bwhy not just\b"
+    r"|\bnot quite (?:clear|right)\b|\b(?:handle|do) (?:this|it|that) +yourself\b"
+    r"|\b(?:so|very|too) specific\b"
+    r"|\b(?:doesn'?t|does not|not quite) make (?:any )?sense\b"
+    r"|\bi (?:still )?don'?t understand\b"
+    r"|\bpr bod(?:y|ies)\b", re.I)
 
 # Pasted logs, alerts and code trip the detector on their first word. Their opening line gives them away.
 PASTED = re.compile(r"^\s*(?:[#/{]|:[a-z_]+:|\[\d{1,2}:\d{2})")
@@ -183,6 +194,12 @@ def main():
                     last_skill = m.group(1)
                     if in_window:
                         win["skills"][m.group(1)] += 1
+                    continue
+                # Skill bodies, compaction summaries and messages relayed from other sessions or subagents
+                # arrive as user records too; none of them is the user typing.
+                origin = rec.get("origin")
+                if rec.get("isMeta") or rec.get("isCompactSummary") or (
+                        isinstance(origin, dict) and origin.get("kind") not in (None, "human")):
                     continue
                 if body.startswith(INTERRUPT):
                     if in_window:

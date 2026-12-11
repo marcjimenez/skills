@@ -4,15 +4,13 @@
 <dict>
   <key>Label</key><string>dev.marcjimenez.session-audit</string>
 
-  <!-- No shell: a `cd __REPO__ && claude` string breaks silently on a path with a space, and plutil
-       still passes because the XML is fine. WorkingDirectory and an absolute binary avoid both. -->
+  <!-- No command string: a `cd __REPO__ && claude` string breaks silently on a path with a space, and
+       plutil still passes because the XML is fine. WorkingDirectory and absolute paths avoid both. -->
   <key>ProgramArguments</key>
   <array>
+    <string>/bin/bash</string>
+    <string>__REPO__/scripts/session-audit-run.sh</string>
     <string>__CLAUDE__</string>
-    <string>-p</string>
-    <string>/marcjimenez:session-audit</string>
-    <string>--permission-mode</string>
-    <string>acceptEdits</string>
   </array>
   <key>WorkingDirectory</key><string>__REPO__</string>
 
